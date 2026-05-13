@@ -1,7 +1,7 @@
 #include "CRSF.h"
 #include <crc.h>
 
-GENERIC_CRC8 crsf_crc(CRSF_CRC_POLY);
+static GENERIC_CRC8 crsf_crc(CRSF_CRC_POLY);
 
 void CRSF::SetHeaderAndCrc(uint8_t *frame, crsf_frame_type_e frameType, uint8_t frameSize, crsf_addr_e destAddr)
 {
