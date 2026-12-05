@@ -163,6 +163,13 @@ function updateAatConfig(config)
     _('satmin').value = config.aat.satmin;
     aatAzimCenterChanged();
 
+    if (config.aat.actuator === 'stepper') {
+        document.querySelectorAll('.aat-servo-only').forEach(el => el.style.display = 'none');
+        Array.from(_('servomode').options).forEach(option => {
+            option.disabled = option.value !== '0';
+        });
+    }
+
     // VBAT
     _('vbat_offset').value = config.vbat.offset;
     _('vbat_scale').value = config.vbat.scale;

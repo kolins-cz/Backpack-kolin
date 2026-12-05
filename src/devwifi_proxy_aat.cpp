@@ -2,10 +2,12 @@
 
 #include "devwifi_proxies.h"
 #include "module_aat.h"
+#include "module_aat_actuator.h"
 
 void WebAatAppendConfig(ArduinoJson::JsonDocument &json)
 {
     auto aat = json["config"].createNestedObject("aat");
+    aat["actuator"] = AatActuator::Type();
     aat["satmin"] = config.GetAatSatelliteHomeMin();
     aat["azim_sff"] = config.GetAatAzimuthServoFastFlip();
     aat["servosmoo"] = config.GetAatServoSmooth();

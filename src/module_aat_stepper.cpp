@@ -1,0 +1,182 @@
+#if defined(AAT_BACKPACK) && defined(AAT_STEPPER_BACKPACK)
+#include "module_aat_actuator.h"
+#include "config.h"
+
+#include <Arduino.h>
+#include <FastAccelStepper.h>
+
+#if !defined(PIN_STEPPER_AZIM_STEP) || !defined(PIN_STEPPER_AZIM_DIR) \
+    || !defined(PIN_STEPPER_ELEV_STEP) || !defined(PIN_STEPPER_ELEV_DIR) \
+    || !defined(PIN_STEPPER_ENABLE) || !defined(AAT_STEPPERS_ACTIVE_LOW) \
+    || !defined(AAT_STEPPER_MOTOR_STEPS_PER_REVOLUTION) || !defined(AAT_STEPPER_MICROSTEPS) \
+    || !defined(AAT_STEPPER_AZIM_GEAR_RATIO) || !defined(AAT_STEPPER_ELEV_GEAR_RATIO)
+#error "Incomplete AAT stepper hardware profile"
+#endif
+
+namespace {
+
+constexpr double AZIM_STEPS_PER_DEGREE = AAT_STEPPER_MOTOR_STEPS_PER_REVOLUTION
+    * AAT_STEPPER_MICROSTEPS * AAT_STEPPER_AZIM_GEAR_RATIO / 360.0;
+constexpr double ELEV_STEPS_PER_DEGREE = AAT_STEPPER_MOTOR_STEPS_PER_REVOLUTION
+    * AAT_STEPPER_MICROSTEPS * AAT_STEPPER_ELEV_GEAR_RATIO / 360.0;
+
+static_assert(AAT_STEPPER_MOTOR_STEPS_PER_REVOLUTION > 0, "Invalid stepper motor geometry");
+static_assert(AAT_STEPPER_MICROSTEPS > 0, "Invalid stepper microstepping");
+static_assert(AZIM_STEPS_PER_DEGREE > 0.0 && ELEV_STEPS_PER_DEGREE > 0.0,
+    "Invalid stepper gearing");
+static_assert(AAT_STEPPER_AZIM_MAX_DEG_PER_SECOND > 0.0,
+    "Invalid pan speed");
+static_assert(AAT_STEPPER_ELEV_MAX_DEG_PER_SECOND > 0.0,
+    "Invalid tilt speed");
+static_assert(AAT_STEPPER_AZIM_ACCEL_DEG_PER_SECOND2 > 0.0,
+    "Invalid pan acceleration");
+static_assert(AAT_STEPPER_ELEV_ACCEL_DEG_PER_SECOND2 > 0.0,
+    "Invalid tilt acceleration");
+static_assert(AAT_STEPPER_SETTLE_MS >= 0, "Invalid settle delay");
+static_assert(AAT_STEPPER_ELEV_INITIAL_DEGREES >= AAT_STEPPER_ELEV_PHYSICAL_MIN_DEGREES
+    && AAT_STEPPER_ELEV_INITIAL_DEGREES <= AAT_STEPPER_ELEV_PHYSICAL_MAX_DEGREES,
+    "Initial tilt is outside physical travel");
+
+FastAccelStepperEngine engine;
+FastAccelStepper *azimuthStepper;
+FastAccelStepper *elevationStepper;
+uint32_t initStartedMs;
+double panTargetDegrees;
+AatMechanicalTarget estimatedTarget;
+bool ready;
+bool failed;
+
+void SetEnabled(bool enabled)
+{
+    digitalWrite(PIN_STEPPER_ENABLE,
+        enabled == (AAT_STEPPERS_ACTIVE_LOW != 0) ? LOW : HIGH);
+}
+
+bool ConfigureStepper(FastAccelStepper *stepper, uint8_t directionPin,
+    bool directionReversed, double stepsPerDegree, double speedDegreesPerSecond,
+    double accelerationDegreesPerSecond2)
+{
+    if (stepper == nullptr)
+        return false;
+    stepper->setDirectionPin(directionPin, !directionReversed);
+    stepper->setAutoEnable(false);
+    stepper->setSpeedInHz(static_cast<uint32_t>(speedDegreesPerSecond * stepsPerDegree));
+    stepper->setAcceleration(static_cast<uint32_t>(
+        accelerationDegreesPerSecond2 * stepsPerDegree));
+    return true;
+}
+
+void FinishInit()
+{
+    engine.init();
+    azimuthStepper = engine.stepperConnectToPin(PIN_STEPPER_AZIM_STEP);
+    elevationStepper = engine.stepperConnectToPin(PIN_STEPPER_ELEV_STEP);
+    if (!ConfigureStepper(azimuthStepper, PIN_STEPPER_AZIM_DIR,
+            AAT_STEPPER_AZIM_DIRECTION_REVERSED, AZIM_STEPS_PER_DEGREE,
+            AAT_STEPPER_AZIM_MAX_DEG_PER_SECOND, AAT_STEPPER_AZIM_ACCEL_DEG_PER_SECOND2)
+        || !ConfigureStepper(elevationStepper, PIN_STEPPER_ELEV_DIR,
+            AAT_STEPPER_ELEV_DIRECTION_REVERSED, ELEV_STEPS_PER_DEGREE,
+            AAT_STEPPER_ELEV_MAX_DEG_PER_SECOND, AAT_STEPPER_ELEV_ACCEL_DEG_PER_SECOND2))
+    {
+        failed = true;
+        SetEnabled(false);
+        return;
+    }
+
+    panTargetDegrees = AAT_STEPPER_AZIM_INITIAL_DEGREES;
+    azimuthStepper->setCurrentPosition(AatDegreesToSteps(panTargetDegrees, AZIM_STEPS_PER_DEGREE));
+    elevationStepper->setCurrentPosition(AatDegreesToSteps(
+        AAT_STEPPER_ELEV_INITIAL_DEGREES, ELEV_STEPS_PER_DEGREE));
+    estimatedTarget.azimuthDegrees = panTargetDegrees;
+    estimatedTarget.elevationDegrees = AAT_STEPPER_ELEV_INITIAL_DEGREES;
+    SetEnabled(true);
+    ready = true;
+}
+
+} // namespace
+
+namespace AatActuator
+{
+
+void Init()
+{
+    pinMode(PIN_STEPPER_ENABLE, OUTPUT);
+    SetEnabled(false);
+    initStartedMs = millis();
+}
+
+void Tick(uint32_t now)
+{
+    if (!ready && !failed && now - initStartedMs >= AAT_STEPPER_SETTLE_MS)
+        FinishInit();
+}
+
+void Update(const AatMechanicalTarget &target, uint32_t now)
+{
+    Tick(now);
+    if (!ready || target.elevationDegrees < AAT_STEPPER_ELEV_MIN_DEGREES
+        || target.elevationDegrees > AAT_STEPPER_ELEV_MAX_DEGREES)
+    {
+        StopMotion();
+        return;
+    }
+
+    const AatMechanicalMode mode = static_cast<AatMechanicalMode>(config.GetAatServoMode());
+    if (!SupportsMode(mode))
+    {
+        StopMotion();
+        return;
+    }
+
+    if (mode == AatMechanicalMode::Continuous360)
+        panTargetDegrees = AatNearestEquivalentAngle(panTargetDegrees,
+            target.azimuthDegrees, AAT_STEPPER_ANTIPODE_HYSTERESIS_DEGREES);
+    else
+        panTargetDegrees = target.azimuthDegrees;
+    azimuthStepper->moveTo(AatDegreesToSteps(panTargetDegrees, AZIM_STEPS_PER_DEGREE));
+    elevationStepper->moveTo(AatDegreesToSteps(target.elevationDegrees, ELEV_STEPS_PER_DEGREE));
+    estimatedTarget = target;
+}
+
+void StopMotion()
+{
+    if (azimuthStepper != nullptr)
+        azimuthStepper->stopMove();
+    if (elevationStepper != nullptr)
+        elevationStepper->stopMove();
+}
+
+bool IsReady()
+{
+    return ready;
+}
+
+bool SupportsMode(AatMechanicalMode mode)
+{
+#if defined(AAT_STEPPER_SUPPORT_CONTINUOUS_PAN)
+    if (mode == AatMechanicalMode::Continuous360)
+        return true;
+#endif
+#if defined(AAT_STEPPER_SUPPORT_CLIP180)
+    if (mode == AatMechanicalMode::Clip180)
+        return true;
+#endif
+#if defined(AAT_STEPPER_SUPPORT_FLIP180)
+    if (mode == AatMechanicalMode::Flip180)
+        return true;
+#endif
+    return false;
+}
+
+void GetEstimatedTarget(AatMechanicalTarget &target)
+{
+    target = estimatedTarget;
+}
+
+const char *Type()
+{
+    return "stepper";
+}
+
+} // namespace AatActuator
+#endif

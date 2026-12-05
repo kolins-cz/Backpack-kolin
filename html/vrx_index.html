@@ -147,7 +147,7 @@
 
 				<div class="mui-tabs__pane" id="pane-justified-4">
 					<form action="/aatconfig" id="aatconfig" method="POST" class="mui-form">
-						<div class="mui-panel">
+						<div class="mui-panel aat-servo-only">
 							<fieldset><legend>Servo maximum speed</legend>
 								Use the slider to set a limit on the servo's maximum rotational speed. Note that when the azimuth servo
 								needs to flip from one side to the other, it may move at full speed if the 'Fast Flip' option is enabled.
@@ -167,19 +167,21 @@
 							</fieldset>
 						</div>
 						<div class="mui-panel">
-							<fieldset><legend>Servo mode</legend>
-								<div>Set the mechanical servo mode to match the tracker's design.</div>
+							<fieldset><legend>Mechanical mode</legend>
+								<div>Set the mechanical motion mode to match the tracker's design.</div>
 								<div class="mui-select mui-col-xs-12">
 									<select id="servomode" name="servomode">
-										<option value="0">2:1 geared - Servo geared for 360 degree movement</option>
-										<option value="1">Clip 180 - Standard direct driven servo limited to 180 degrees</option>
+										<option value="0">Continuous 360 - Full pan rotation</option>
+										<option value="1">Clip 180 - Limited pan held at the rear limits</option>
+										<option value="2">Flip 180 - Pan and tilt complement behind the tracker</option>
 									</select>
 								</div>
 							</fieldset>
 						</div>
 						<div class="mui-panel">
 							<fieldset><legend>Azimuth servo</legend>
-								Enter the microsecond (us) values for the min and max position of the horizontal servo, using the slider to test positions.
+								<span class="aat-servo-only">Enter the microsecond (us) values for the min and max position of the horizontal servo.</span>
+								Use the slider to test tracking positions.
 								<input type="range" id="bear" name="bear" class="aatlive" list="azim_markers" value="0" min="-180" max="180" step="45" style="width: 100%;"/>
 								<datalist id="bear_markers">
 									<option value="-180"></option>
@@ -188,7 +190,7 @@
 									<option value="90"></option>
 									<option value="180"></option>
 								</datalist>
-								<div class="mui-textfield mui-col-xs-3">
+								<div class="mui-textfield mui-col-xs-3 aat-servo-only">
 									<input id="azim_min" type="number" name="azim_min" min="500" max="2500"/>
 									<label for="azim_min">Min</label>
 								</div>
@@ -199,13 +201,13 @@
 										<option value="4">S</option>
 										<option value="6">W</option>
 									</select>
-									<label for="azim_center">Servo center direction</label>
+										<label for="azim_center">Tracker center direction</label>
 								</div>
-								<div class="mui-textfield mui-col-xs-3">
+								<div class="mui-textfield mui-col-xs-3 aat-servo-only">
 									<input id="azim_max" type="number" name="azim_max" min="500" max="2500"/>
 									<label for="azim_max">Max</label>
 								</div>
-								<div class="mui-checkbox mui-col-xs-12">
+								<div class="mui-checkbox mui-col-xs-12 aat-servo-only">
 									<label>
 										<input id="azim_sff" type="checkbox" name="azim_sff" value="1">
 										Fast Flip (If the azimuth servo needs to move more than 80% of the distance, jump immediately)
@@ -213,7 +215,8 @@
 								</div>
 							</fieldset>
 							<fieldset><legend>Elevation servo</legend>
-								Enter the microsecond (us) values for the min and max position of the vertical servo, using the slider to test positions.
+								<span class="aat-servo-only">Enter the microsecond (us) values for the min and max position of the vertical servo.</span>
+								Use the slider to test tracking positions.
 								<input type="range" id="elev" name="elev" class="aatlive" list="elev_markers" value="45" min="0" max="90" step="15" style="width: 100%;"/>
 								<datalist id="elev_markers">
 									<option value="0" label="0"></option>
@@ -224,14 +227,14 @@
 									<option value="75" label=""></option>
 									<option value="90" label="90"></option>
 								</datalist>
-								<div class="mui-textfield mui-col-xs-3">
+								<div class="mui-textfield mui-col-xs-3 aat-servo-only">
 									<input id="elev_min" type="number" name="elev_min" min="500" max="2500"/>
 									<label for="elev_min">Min</label>
 								</div>
 								<div class="mui-textfield mui-col-xs-6 mui--text-center">
 									&nbsp;
 								</div>
-								<div class="mui-textfield mui-col-xs-3">
+								<div class="mui-textfield mui-col-xs-3 aat-servo-only">
 									<input id="elev_max" type="number" name="elev_max" min="500" max="2500"/>
 									<label for="elev_max">Max</label>
 								</div>
