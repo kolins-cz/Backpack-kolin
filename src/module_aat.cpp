@@ -1,6 +1,8 @@
 #if defined(AAT_BACKPACK)
 #include "common.h"
 #include "module_aat.h"
+#include "module_aat_actuator.h"
+#include "module_aat_motion.h"
 #include "logging.h"
 
 #include <math.h>
@@ -91,15 +93,8 @@ void VbatSampler::update(uint32_t now)
 
 AatModule::AatModule(Stream &port) :
     CrsfModuleBase(port), _gpsLast{0}, _home{0},
-    _gpsAvgUpdateIntervalMs(0), _lastServoUpdateMs(0), _targetDistance(0),
-    _targetAzim(0), _targetElev(0), _azimMsPerDegree(0),
-    _servoPos{0}, _lastAzimFlipMs(0)
-#if defined(PIN_SERVO_AZIM)
-    , _servo_Azim()
-#endif
-#if defined(PIN_SERVO_ELEV)
-    , _servo_Elev()
-#endif
+    _gpsAvgUpdateIntervalMs(0), _targetDistance(0),
+    _targetAzim(0), _targetElev(0), _isOverrideMode(false), _azimMsPerDegree(0)
 #if defined(PIN_OLED_SDA)
     , _display(SCREEN_WIDTH, SCREEN_HEIGHT), _lastDisplayActiveMs(0)
 #endif
@@ -113,16 +108,7 @@ void AatModule::Init()
     // Need to call _port's end but it is a stream reference not the HardwareSerial
     Serial.end();
 #endif
-    _servoPos[IDX_AZIM] = (config.GetAatServoLow(IDX_AZIM) + config.GetAatServoHigh(IDX_AZIM)) / 2;
-#if defined(PIN_SERVO_AZIM)
-    _servo_Azim.attach(PIN_SERVO_AZIM, 500, 2500);
-    _servo_Azim.write(_servoPos[IDX_AZIM]);
-#endif
-    _servoPos[IDX_ELEV] = (config.GetAatServoLow(IDX_ELEV) + config.GetAatServoHigh(IDX_ELEV)) / 2;
-#if defined(PIN_SERVO_ELEV)
-    _servo_Elev.attach(PIN_SERVO_ELEV, 500, 2500);
-    _servo_Elev.write(_servoPos[IDX_ELEV]);
-#endif
+    AatActuator::Init();
 #if defined(PIN_OLED_SDA)
     displayInit();
 #endif
@@ -313,18 +299,18 @@ void AatModule::displayGpsIdle(uint32_t now)
 
 void AatModule::displayAzimuthExtent(int32_t y)
 {
-    switch ((ServoMode)config.GetAatServoMode())
+    switch (static_cast<AatMechanicalMode>(config.GetAatServoMode()))
     {
         // Just a line on the left / right of the azim line
         default: /* fallthrough */
-        case ServoMode::TwoToOne: /* fallthrough */
-        case ServoMode::Flip180:
+        case AatMechanicalMode::Continuous360: /* fallthrough */
+        case AatMechanicalMode::Flip180:
             _display.drawFastVLine(0, y, 5, SSD1306_WHITE);
             _display.drawFastVLine(SCREEN_WIDTH-1, y, 5, SSD1306_WHITE);
             break;
 
         // 180 mode put the lines at the extent of the servo rotation
-        case ServoMode::Clip180:
+        case AatMechanicalMode::Clip180:
             //_display.drawFastVLine(SCREEN_WIDTH/4, y, 5, SSD1306_WHITE);
             //_display.drawFastVLine(3*SCREEN_WIDTH/4, y, 5, SSD1306_WHITE);
             // Dotted line all the way up the elevation field
@@ -412,20 +398,24 @@ void AatModule::displayTargetCircle(int32_t projectedAzim)
     _display.drawPixel(azimPos-1, elevPos+1, SSD1306_WHITE);
     _display.drawPixel(azimPos+1, elevPos+1, SSD1306_WHITE);
 
-    // circle/rectangle cage for _servoPos
-    int32_t servoXMin = ((ServoMode)config.GetAatServoMode() == ServoMode::Clip180) ? (SCREEN_WIDTH/4) : 0;
-    int32_t servoXMax = ((ServoMode)config.GetAatServoMode() == ServoMode::Clip180) ? (3*SCREEN_WIDTH/4) : SCREEN_WIDTH;
-    int32_t servoX = map(_servoPos[IDX_AZIM],
-        config.GetAatServoLow(IDX_AZIM), config.GetAatServoHigh(IDX_AZIM),
-        servoXMin, servoXMax);
-    int32_t servoY = map(_servoPos[IDX_ELEV],
-        config.GetAatServoLow(IDX_ELEV), config.GetAatServoHigh(IDX_ELEV),
-        elevH, 0) + elevOff;
+    AatMechanicalTarget estimated;
+    AatActuator::GetEstimatedTarget(estimated);
+    const AatMechanicalMode mode = static_cast<AatMechanicalMode>(config.GetAatServoMode());
+    const int32_t actuatorXMin = mode == AatMechanicalMode::Clip180 ? SCREEN_WIDTH / 4 : 0;
+    const int32_t actuatorXMax = mode == AatMechanicalMode::Clip180 ? 3 * SCREEN_WIDTH / 4 : SCREEN_WIDTH;
+    const double actuatorAzimMin = mode == AatMechanicalMode::Continuous360 ? -180.0 : -90.0;
+    const double actuatorAzimMax = mode == AatMechanicalMode::Continuous360 ? 179.0 : 90.0;
+    const double actuatorElevMax = mode == AatMechanicalMode::Flip180 ? 180.0 : 90.0;
+    int32_t actuatorX = (int32_t)round(actuatorXMin +
+        (estimated.azimuthDegrees - actuatorAzimMin) * (actuatorXMax - actuatorXMin)
+        / (actuatorAzimMax - actuatorAzimMin));
+    int32_t actuatorY = (int32_t)round(elevH - estimated.elevationDegrees * elevH
+        / actuatorElevMax) + elevOff;
     //servoY = 0 + elevOff
-    _display.drawFastHLine(servoX-1, servoY-3, 3, SSD1306_WHITE);
-    _display.drawFastHLine(servoX-1, servoY+3, 3, SSD1306_WHITE);
-    _display.drawFastVLine(servoX-3, servoY-1, 3, SSD1306_WHITE);
-    _display.drawFastVLine(servoX+3, servoY-1, 3, SSD1306_WHITE);
+    _display.drawFastHLine(actuatorX-1, actuatorY-3, 3, SSD1306_WHITE);
+    _display.drawFastHLine(actuatorX-1, actuatorY+3, 3, SSD1306_WHITE);
+    _display.drawFastVLine(actuatorX-3, actuatorY-1, 3, SSD1306_WHITE);
+    _display.drawFastVLine(actuatorX+3, actuatorY-1, 3, SSD1306_WHITE);
 
     displayAltitude(azimPos, elevPos);
 }
@@ -517,96 +507,22 @@ void AatModule::displayGpsIntervalBar(uint32_t now)
 }
 #endif /* defined(PIN_OLED_SDA) */
 
-void AatModule::servoApplyMode(int32_t azim, int32_t elev, int32_t newServoPos[])
+void AatModule::actuatorUpdate(uint32_t now)
 {
-    int32_t bearing = azimToBearing(azim);
+    if (!AatActuator::IsReady())
+        return;
 
-    // 2-to-1 reduction can do 360 so the input and output is the same
-    if ((ServoMode)config.GetAatServoMode() == ServoMode::TwoToOne)
+    const int32_t projectedAzim = calcProjectedAzim(now);
+    const AatMechanicalMode mode = static_cast<AatMechanicalMode>(config.GetAatServoMode());
+    AatMechanicalTarget target;
+    if (!AatActuator::SupportsMode(mode)
+        || !AatMechanicalTargetForMode(mode, azimToBearing(projectedAzim), _targetElev, target))
     {
-        newServoPos[IDX_AZIM] = map(bearing, -180, 179, config.GetAatServoLow(IDX_AZIM), config.GetAatServoHigh(IDX_AZIM));
-        newServoPos[IDX_ELEV] = map(elev, 0, 90, config.GetAatServoLow(IDX_ELEV), config.GetAatServoHigh(IDX_ELEV));
+        AatActuator::StopMotion();
         return;
     }
 
-    // Clip180 limits azim to 90 degrees left/right from center
-    if ((ServoMode)config.GetAatServoMode() == ServoMode::Clip180)
-    {
-        bearing = constrain(bearing, -90, 90);
-        newServoPos[IDX_AZIM] = map(bearing, -90, 90, config.GetAatServoLow(IDX_AZIM), config.GetAatServoHigh(IDX_AZIM));
-        newServoPos[IDX_ELEV] = map(elev, 0, 90, config.GetAatServoLow(IDX_ELEV), config.GetAatServoHigh(IDX_ELEV));
-        return;
-    }
-
-    if ((ServoMode)config.GetAatServoMode() == ServoMode::Flip180)
-    {
-        if (bearing < -90)
-        {
-            bearing = -180 - bearing;
-            elev = 180 - elev;
-        }
-        else if (bearing > 90)
-        {
-            bearing = 180 - bearing;
-            elev = 180 - elev;
-        }
-        newServoPos[IDX_AZIM] = map(bearing, -90, 90, config.GetAatServoLow(IDX_AZIM), config.GetAatServoHigh(IDX_AZIM));
-        newServoPos[IDX_ELEV] = map(elev, 0, 180, config.GetAatServoLow(IDX_ELEV), config.GetAatServoHigh(IDX_ELEV));
-        return;
-    }
-}
-
-void AatModule::servoUpdate(uint32_t now)
-{
-    uint32_t interval = now - _lastServoUpdateMs;
-    if (interval < 10U)
-        return;
-    _lastServoUpdateMs = now;
-
-    // If the servo endpoints aren't valid, all this math will divide by zero all over
-    if (!config.GetAatServoEndpointsValid())
-        return;
-
-    int32_t projectedAzim = calcProjectedAzim(now);
-    int32_t newServoPos[IDX_COUNT];
-    servoApplyMode(projectedAzim, _targetElev, newServoPos);
-
-    for (uint32_t idx=IDX_AZIM; idx<IDX_COUNT; ++idx)
-    {
-        // Use smoothness to denote the maximum us per 10ms update
-        const int32_t SMOOTHNESS_US_PER_STEP = (config.GetAatServoSmooth() < 3) ? 6 : 4;
-        int32_t range = (config.GetAatServoHigh(idx) - config.GetAatServoLow(idx));
-        int32_t diff = newServoPos[idx] - _servoPos[idx];
-        int32_t maxDiff = (10 - config.GetAatServoSmooth()) * SMOOTHNESS_US_PER_STEP;
-        // If the distance the servo needs to go is more than 80% away
-        // jump immediately. otherwise smooth it
-        if (config.GetAatAzimuthServoFastFlip() && idx == IDX_AZIM && (abs(diff) * 100 / range) > 80)
-        {
-            // Prevent the servo from flipping back and forth around the 180 point
-            // by only allowing 1 flip ever Xms. Just keep pushing toward the limit
-            const uint32_t AZIM_FLIP_MIN_DELAY = 2000U;
-            if (now - _lastAzimFlipMs > AZIM_FLIP_MIN_DELAY)
-            {
-                _servoPos[idx] = newServoPos[idx];
-                _lastAzimFlipMs = now;
-            }
-            else if (diff < 0)
-                _servoPos[idx] = constrain(_servoPos[idx] + maxDiff, _servoPos[idx], config.GetAatServoHigh(idx));
-            else
-                _servoPos[idx] = constrain(_servoPos[idx] - maxDiff, config.GetAatServoLow(idx), _servoPos[idx]);
-        }
-        else
-            _servoPos[idx] += constrain(diff, -maxDiff, maxDiff);
-    }
-    //DBGLN("t=%u pro=%d us=%d smoo=%d", _targetAzim, projectedAzim, newServoPos[IDX_AZIM], _servoPos[IDX_AZIM]);
-
-#if defined(PIN_SERVO_AZIM)
-    _servo_Azim.writeMicroseconds(_servoPos[IDX_AZIM]);
-#endif
-#if defined(PIN_SERVO_ELEV)
-    _servo_Elev.writeMicroseconds(_servoPos[IDX_ELEV]);
-#endif
-
+    AatActuator::Update(target, now);
 #if defined(PIN_OLED_SDA)
     displayActive(now, projectedAzim);
 #endif
@@ -657,10 +573,11 @@ void AatModule::Loop(uint32_t now)
 {
     processGps(now);
     _vbat.update(now);
+    AatActuator::Tick(now);
 
     if (isHomeSet() && now > DELAY_FIRST_UPDATE)
     {
-        servoUpdate(now);
+        actuatorUpdate(now);
     }
     else
     {

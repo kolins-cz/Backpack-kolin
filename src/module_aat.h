@@ -6,14 +6,6 @@
 #include "crsf_protocol.h"
 #include "devWIFI.h"
 
-#if defined(PIN_SERVO_AZIM) || defined(PIN_SERVO_ELEV)
-#if defined(ESP32)
-#include "ESP32Servo.h"
-#else
-#include <Servo.h>
-#endif
-#endif
-
 #if defined(PIN_OLED_SDA)
 #include <Wire.h>
 #include <Adafruit_GFX.h>
@@ -62,16 +54,12 @@ protected:
     void overrideTargetCommon(int32_t azimuth, int32_t elevation);
     virtual void onCrsfPacketIn(const crsf_header_t *pkt);
 private:
-    enum ServoIndex { IDX_AZIM, IDX_ELEV, IDX_COUNT };
-    enum ServoMode { TwoToOne, Clip180, Flip180 };
-
     void displayInit();
     void updateGpsInterval(uint32_t interval);
     uint8_t calcGpsIntervalPct(uint32_t now);
     int32_t calcProjectedAzim(uint32_t now);
-    void servoApplyMode(int32_t azim, int32_t elev, int32_t newServoPos[]);
+    void actuatorUpdate(uint32_t now);
     void processGps(uint32_t now);
-    void servoUpdate(uint32_t now);
     const int32_t azimToBearing(int32_t azim) const;
 
 #if defined(PIN_OLED_SDA)
@@ -103,23 +91,13 @@ private:
         int32_t alt;
     } _home;
     uint32_t _gpsAvgUpdateIntervalMs;
-    // Servo Position
-    uint32_t _lastServoUpdateMs;
     uint32_t _targetDistance; // meters
     uint16_t _targetAzim; // degrees
     uint8_t _targetElev; // degrees
     bool    _isOverrideMode;
     int32_t _azimMsPerDegree; // milliseconds per degree
-    int32_t _servoPos[IDX_COUNT]; // smoothed azim servo output us
-    uint32_t _lastAzimFlipMs;
     VbatSampler _vbat;
 
-#if defined(PIN_SERVO_AZIM)
-    Servo _servo_Azim;
-#endif
-#if defined(PIN_SERVO_ELEV)
-    Servo _servo_Elev;
-#endif
 #if defined(PIN_OLED_SDA)
     Adafruit_SSD1306 _display;
     uint32_t _lastDisplayActiveMs;
