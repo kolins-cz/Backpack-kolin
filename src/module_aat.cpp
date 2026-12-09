@@ -28,9 +28,9 @@ static void calcDistAndAzimuth(int32_t srcLat, int32_t srcLon, int32_t dstLat, i
 
     // Have to use doubles for at least some of these, due to short distances getting rounded
     // particularly cos(deltaLon) for <2000 m rounds to 1.0000000000
-    double deltaLon = DEG2RAD((float)(dstLon - srcLon) / 1e7);
-    double thetaA = DEG2RAD((float)srcLat / 1e7);
-    double thetaB = DEG2RAD((float)dstLat / 1e7);
+    double deltaLon = DEG2RAD((static_cast<double>(dstLon) - srcLon) / 1e7);
+    double thetaA = DEG2RAD(static_cast<double>(srcLat) / 1e7);
+    double thetaB = DEG2RAD(static_cast<double>(dstLat) / 1e7);
     double cosThetaA = cos(thetaA);
     double cosThetaB = cos(thetaB);
     double sinThetaA = sin(thetaA);
@@ -41,8 +41,13 @@ static void calcDistAndAzimuth(int32_t srcLat, int32_t srcLon, int32_t dstLat, i
     if (out_dist)
     {
         const double R = 6371e3;
-        double dist = acos(sinThetaA * sinThetaB + cosThetaA * cosThetaB * cosDeltaLon) * R;
-        *out_dist = (uint32_t)dist;
+        double distanceCosine = sinThetaA * sinThetaB
+            + cosThetaA * cosThetaB * cosDeltaLon;
+        if (distanceCosine > 1.0)
+            distanceCosine = 1.0;
+        else if (distanceCosine < -1.0)
+            distanceCosine = -1.0;
+        *out_dist = static_cast<uint32_t>(acos(distanceCosine) * R);
     }
 
     if (out_azimuth)
@@ -50,9 +55,7 @@ static void calcDistAndAzimuth(int32_t srcLat, int32_t srcLon, int32_t dstLat, i
         double X = cosThetaB * sinDeltaLon;
         double Y = cosThetaA * sinThetaB - sinThetaA * cosThetaB * cosDeltaLon;
 
-        // Convert to degrees, normalized to 0-360
-        uint32_t hdg = RAD2DEG(atan2(X, Y));
-        *out_azimuth = (hdg + 360) % 360;
+        *out_azimuth = AatNormalizeAzimuthDegrees(RAD2DEG(atan2(X, Y)));
     }
 }
 
@@ -217,7 +220,9 @@ int32_t AatModule::calcProjectedAzim(uint32_t now)
         else
             azimMsPDLimited = _azimMsPerDegree;
 
-        int32_t target = (((int32_t)elapsed / azimMsPDLimited) + _targetAzim + 360) % 360;
+        const int32_t targetOffset = (int32_t)elapsed / azimMsPDLimited;
+        const int32_t target = static_cast<int32_t>(
+            AatNormalizeAzimuthDegrees(_targetAzim + targetOffset));
         //DBGLN("%u t=%d p=%d", elapsed, _targetAzim, target);
         return target;
     }
@@ -352,12 +357,12 @@ void AatModule::displayAzimuth(int32_t projectedAzim)
 
     // Projected azim value as 3 digit number on a white background (max 2px each side)
     y -= 2;
-    uint32_t azimStart = constrain(azimPos-((3*FONT_W)/2), -2, SCREEN_WIDTH-(3*FONT_W)-2);
+    int32_t azimStart = constrain(azimPos-((3*FONT_W)/2), -2, SCREEN_WIDTH-(3*FONT_W)-2);
     _display.fillRoundRect(azimStart, y, 3*FONT_W + 3, FONT_H + 1, 2, SSD1306_WHITE);
     _display.setTextSize(1);
     _display.setTextColor(SSD1306_BLACK);
     _display.setCursor(azimStart+2, y+1);
-    _display.printf("%03u", projectedAzim);
+    _display.printf("%03u", static_cast<uint32_t>(projectedAzim));
 }
 
 void AatModule::displayAltitude(int32_t azimPos, int32_t elevPos)

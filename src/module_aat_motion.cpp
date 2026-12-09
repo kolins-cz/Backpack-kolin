@@ -100,6 +100,15 @@ double AatStepsPerDegree(double motorStepsPerRevolution, double microsteps,
     return motorStepsPerRevolution * microsteps * gearRatio / 360.0;
 }
 
+uint32_t AatNormalizeAzimuthDegrees(double degrees)
+{
+    if (!IsFinite(degrees))
+        return 0;
+
+    const int32_t roundedDegrees = static_cast<int32_t>(std::lround(degrees));
+    return static_cast<uint32_t>((roundedDegrees % 360 + 360) % 360);
+}
+
 double AatNearestEquivalentAngle(double currentDegrees, double requestedDegrees,
     double hysteresisDegrees)
 {

@@ -38,4 +38,6 @@ double AatStepsPerDegree(double motorStepsPerRevolution, double microsteps,
 double AatNearestEquivalentAngle(double currentDegrees, double requestedDegrees,
     double hysteresisDegrees = 0.0);
 
+uint32_t AatNormalizeAzimuthDegrees(double degrees);
+
 int32_t AatDegreesToSteps(double degrees, double stepsPerDegree);
