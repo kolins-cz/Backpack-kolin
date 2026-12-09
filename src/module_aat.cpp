@@ -545,6 +545,9 @@ void AatModule::actuatorUpdate(uint32_t now)
         AatActuator::StopMotion();
 
 #if defined(PIN_OLED_SDA)
+    // WiFi mode draws its own status screen
+    if (connectionState == wifiUpdate)
+        return;
     if (fault)
         displayActuatorFault(now, fault);
     else
@@ -595,15 +598,33 @@ void AatModule::onCrsfPacketIn(const crsf_header_t *pkt)
 
 void AatModule::Loop(uint32_t now)
 {
-    processGps(now);
+    const bool wifiMode = connectionState == wifiUpdate;
+
+    if (!wifiMode)
+        processGps(now);
     _vbat.update(now);
     AatActuator::Tick(now);
 
-    if (isHomeSet() && now > DELAY_FIRST_UPDATE)
-    {
+    const bool active = isHomeSet() && now > DELAY_FIRST_UPDATE;
+    if (active)
         actuatorUpdate(now);
+
+    if (wifiMode)
+    {
+#if defined(PIN_OLED_SDA)
+        // OTA shares the CPU with this loop, so the OLED only refreshes slowly
+        constexpr uint32_t DISPLAY_WIFI_UPDATE_MS = 500;
+        if (now - _lastDisplayActiveMs >= DISPLAY_WIFI_UPDATE_MS)
+        {
+            _lastDisplayActiveMs = now;
+            displayState();
+        }
+#endif
+        delay(1);
+        return;
     }
-    else
+
+    if (!active)
     {
 #if defined(PIN_OLED_SDA)
         if (isGpsActive())
