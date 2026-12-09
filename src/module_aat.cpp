@@ -20,6 +20,10 @@
 #define FONT_W              (6)     // Actually 5x7 + 1 pixel space
 #define FONT_H              (8)
 
+#if !defined(AAT_AZIMUTH_PROJECTION)
+#define AAT_AZIMUTH_PROJECTION 1
+#endif
+
 static void calcDistAndAzimuth(int32_t srcLat, int32_t srcLon, int32_t dstLat, int32_t dstLon,
     uint32_t *out_dist, uint32_t *out_azimuth)
 {
@@ -204,6 +208,9 @@ void AatModule::processGps(uint32_t now)
 
 int32_t AatModule::calcProjectedAzim(uint32_t now)
 {
+#if !AAT_AZIMUTH_PROJECTION
+    return _targetAzim;
+#else
     // Attempt to do a linear projection of the last
     // If enabled, we know the GPS update rate, the azimuth has changed, and more than a few meters away
     if (config.GetAatProject() && _gpsAvgUpdateIntervalMs && _azimMsPerDegree && _targetDistance > 3)
@@ -228,6 +235,7 @@ int32_t AatModule::calcProjectedAzim(uint32_t now)
     }
 
     return _targetAzim;
+#endif
 }
 
 /**
