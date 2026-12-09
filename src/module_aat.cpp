@@ -20,6 +20,10 @@
 #define FONT_W              (6)     // Actually 5x7 + 1 pixel space
 #define FONT_H              (8)
 
+#if !defined(PIN_VBAT_ADC)
+#define PIN_VBAT_ADC A0
+#endif
+
 #if !defined(AAT_AZIMUTH_PROJECTION)
 #define AAT_AZIMUTH_PROJECTION 1
 #endif
@@ -79,7 +83,7 @@ void VbatSampler::update(uint32_t now)
         return;
     _lastUpdate = now;
 
-    uint32_t adc = analogRead(A0);
+    uint32_t adc = analogRead(PIN_VBAT_ADC);
     _sum += adc;
     ++_cnt;
 

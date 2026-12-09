@@ -7,10 +7,13 @@
 
 #if !defined(PIN_STEPPER_AZIM_STEP) || !defined(PIN_STEPPER_AZIM_DIR) \
     || !defined(PIN_STEPPER_ELEV_STEP) || !defined(PIN_STEPPER_ELEV_DIR) \
-    || !defined(PIN_STEPPER_ENABLE) || !defined(AAT_STEPPERS_ACTIVE_LOW) \
+    || !defined(AAT_STEPPERS_ACTIVE_LOW) \
     || !defined(AAT_STEPPER_MOTOR_STEPS_PER_REVOLUTION) || !defined(AAT_STEPPER_MICROSTEPS) \
     || !defined(AAT_STEPPER_AZIM_GEAR_RATIO) || !defined(AAT_STEPPER_ELEV_GEAR_RATIO)
 #error "Incomplete AAT stepper hardware profile"
+#endif
+#if !defined(PIN_STEPPER_ENABLE) && !defined(AAT_STEPPER_ALWAYS_ENABLED)
+#error "AAT stepper hardware must define an enable pin or fixed enable state"
 #endif
 
 namespace {
@@ -50,8 +53,12 @@ bool failed;
 
 void SetEnabled(bool enabled)
 {
+#if !defined(AAT_STEPPER_ALWAYS_ENABLED)
     digitalWrite(PIN_STEPPER_ENABLE,
         enabled == (AAT_STEPPERS_ACTIVE_LOW != 0) ? LOW : HIGH);
+#else
+    (void)enabled;
+#endif
 }
 
 bool ConfigureStepper(FastAccelStepper *stepper, uint8_t directionPin,
@@ -102,7 +109,9 @@ namespace AatActuator
 
 void Init()
 {
+#if !defined(AAT_STEPPER_ALWAYS_ENABLED)
     pinMode(PIN_STEPPER_ENABLE, OUTPUT);
+#endif
     SetEnabled(false);
     initStartedMs = millis();
 }

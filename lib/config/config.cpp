@@ -139,6 +139,16 @@ VrxBackpackConfig::Load()
         SetDefaults();
     }
 
+#if defined(AAT_BACKPACK) && defined(AAT_VBAT_HARDWARE_SCALE)
+    if (m_config.vbat.scale == 292 && m_config.vbat.offset == -2)
+    {
+        m_config.vbat.scale = AAT_VBAT_HARDWARE_SCALE;
+        m_config.vbat.offset = AAT_VBAT_HARDWARE_OFFSET;
+        m_modified = true;
+        Commit();
+    }
+#endif
+
     m_modified = false;
 }
 
@@ -185,8 +195,13 @@ VrxBackpackConfig::SetDefaults()
     m_config.aat.servoEndpoints[1].low = 1000; // ELEV
     m_config.aat.servoEndpoints[1].high = 2000;
 
+#if defined(AAT_VBAT_HARDWARE_SCALE)
+    m_config.vbat.scale = AAT_VBAT_HARDWARE_SCALE;
+    m_config.vbat.offset = AAT_VBAT_HARDWARE_OFFSET;
+#else
     m_config.vbat.scale = 292;
     m_config.vbat.offset = -2;
+#endif
 #endif
 
     m_modified = true;
