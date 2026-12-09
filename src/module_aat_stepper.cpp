@@ -39,6 +39,10 @@ static_assert(AAT_STEPPER_SETTLE_MS >= 0, "Invalid settle delay");
 static_assert(AAT_STEPPER_ELEV_INITIAL_DEGREES >= AAT_STEPPER_ELEV_PHYSICAL_MIN_DEGREES
     && AAT_STEPPER_ELEV_INITIAL_DEGREES <= AAT_STEPPER_ELEV_PHYSICAL_MAX_DEGREES,
     "Initial tilt is outside physical travel");
+#if defined(AAT_STEPPER_SUPPORT_FLIP180)
+static_assert(AAT_STEPPER_ELEV_MAX_DEGREES >= 180.0,
+    "Flip180 needs tilt travel up to 180 degrees");
+#endif
 
 FastAccelStepperEngine engine;
 FastAccelStepper *azimuthStepper;

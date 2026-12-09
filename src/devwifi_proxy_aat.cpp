@@ -8,6 +8,12 @@ void WebAatAppendConfig(ArduinoJson::JsonDocument &json)
 {
     auto aat = json["config"].createNestedObject("aat");
     aat["actuator"] = AatActuator::Type();
+    JsonArray modes = aat["modes"].to<JsonArray>();
+    for (uint8_t mode = 0; mode <= static_cast<uint8_t>(AatMechanicalMode::Flip180); ++mode)
+    {
+        if (AatActuator::SupportsMode(static_cast<AatMechanicalMode>(mode)))
+            modes.add(mode);
+    }
     aat["satmin"] = config.GetAatSatelliteHomeMin();
     aat["azim_sff"] = config.GetAatAzimuthServoFastFlip();
     aat["servosmoo"] = config.GetAatServoSmooth();
