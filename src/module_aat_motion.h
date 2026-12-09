@@ -15,28 +15,10 @@ enum class AatMechanicalMode : uint8_t
     Flip180 = 2,
 };
 
-struct AatMechanicalProfile
-{
-    bool supportsContinuousPan;
-    bool supportsClip180Pan;
-    bool supportsFlip180;
-    double panMinDegrees;
-    double panMaxDegrees;
-    double tiltMinDegrees;
-    double tiltMaxDegrees;
-};
-
 bool AatMechanicalTargetForMode(AatMechanicalMode mode, double bearingDegrees,
     double elevationDegrees, AatMechanicalTarget &target);
 
-bool AatMechanicalProfileSupportsMode(const AatMechanicalProfile &profile,
-    AatMechanicalMode mode);
-
-double AatStepsPerDegree(double motorStepsPerRevolution, double microsteps,
-    double gearRatio);
-
-double AatNearestEquivalentAngle(double currentDegrees, double requestedDegrees,
-    double hysteresisDegrees = 0.0);
+double AatNearestEquivalentAngle(double currentDegrees, double requestedDegrees);
 
 uint32_t AatNormalizeAzimuthDegrees(double degrees);
 

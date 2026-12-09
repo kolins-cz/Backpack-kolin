@@ -131,8 +131,7 @@ bool Update(const AatMechanicalTarget &target, uint32_t now)
     }
 
     if (mode == AatMechanicalMode::Continuous360)
-        panTargetDegrees = AatNearestEquivalentAngle(panTargetDegrees,
-            target.azimuthDegrees, AAT_STEPPER_ANTIPODE_HYSTERESIS_DEGREES);
+        panTargetDegrees = AatNearestEquivalentAngle(panTargetDegrees, target.azimuthDegrees);
     else
         panTargetDegrees = target.azimuthDegrees;
 
