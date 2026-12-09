@@ -66,6 +66,7 @@ private:
     void displayState();
     void displayGpsIdle(uint32_t now);
     void displayActive(uint32_t now, int32_t projectedAzim);
+    void displayActuatorFault(uint32_t now, const char *fault);
     void displayGpsIntervalBar(uint32_t now);
     void displayAzimuthExtent(int32_t y);
     void displayAzimuth(int32_t projectedAzim);

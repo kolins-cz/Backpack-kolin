@@ -8,7 +8,8 @@ namespace AatActuator
 {
 void Init();
 void Tick(uint32_t now);
-void Update(const AatMechanicalTarget &target, uint32_t now);
+// Returns false when the target was refused
+bool Update(const AatMechanicalTarget &target, uint32_t now);
 void StopMotion();
 bool IsReady();
 bool SupportsMode(AatMechanicalMode mode);

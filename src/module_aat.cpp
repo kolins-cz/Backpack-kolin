@@ -510,26 +510,45 @@ void AatModule::displayGpsIntervalBar(uint32_t now)
         _display.fillRect(SCREEN_WIDTH-pxWidth, 0, pxWidth, 2, SSD1306_WHITE);
     }
 }
+
+void AatModule::displayActuatorFault(uint32_t now, const char *fault)
+{
+    constexpr uint32_t DISPLAY_FAULT_UPDATE_MS = 500;
+    if (now - _lastDisplayActiveMs < DISPLAY_FAULT_UPDATE_MS)
+        return;
+    _lastDisplayActiveMs = now;
+
+    _display.clearDisplay();
+    _display.setTextSize(2);
+    _display.setTextColor(SSD1306_WHITE);
+    _display.setCursor(0, 0);
+    _display.write(fault);
+    _display.display();
+}
 #endif /* defined(PIN_OLED_SDA) */
 
 void AatModule::actuatorUpdate(uint32_t now)
 {
-    if (!AatActuator::IsReady())
-        return;
-
     const int32_t projectedAzim = calcProjectedAzim(now);
     const AatMechanicalMode mode = static_cast<AatMechanicalMode>(config.GetAatServoMode());
     AatMechanicalTarget target;
-    if (!AatActuator::SupportsMode(mode)
-        || !AatMechanicalTargetForMode(mode, azimToBearing(projectedAzim), _targetElev, target))
-    {
-        AatActuator::StopMotion();
-        return;
-    }
+    const char *fault = nullptr;
+    if (!AatActuator::IsReady())
+        fault = "Actuator\nnot ready";
+    else if (!AatActuator::SupportsMode(mode))
+        fault = "Mode not\nsupported";
+    else if (!AatMechanicalTargetForMode(mode, azimToBearing(projectedAzim), _targetElev, target)
+        || !AatActuator::Update(target, now))
+        fault = "Target out\nof range";
 
-    AatActuator::Update(target, now);
+    if (fault)
+        AatActuator::StopMotion();
+
 #if defined(PIN_OLED_SDA)
-    displayActive(now, projectedAzim);
+    if (fault)
+        displayActuatorFault(now, fault);
+    else
+        displayActive(now, projectedAzim);
 #endif
 }
 

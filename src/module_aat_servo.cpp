@@ -76,7 +76,9 @@ void Init()
     elevationServo.attach(PIN_SERVO_ELEV, 500, 2500);
     elevationServo.write(servoPosition[IDX_ELEV]);
 #endif
-    UpdateEstimatedTarget();
+    // Equal endpoints would divide by zero in the mapping
+    if (config.GetAatServoEndpointsValid())
+        UpdateEstimatedTarget();
     ready = true;
 }
 
@@ -84,11 +86,12 @@ void Tick(uint32_t)
 {
 }
 
-void Update(const AatMechanicalTarget &target, uint32_t now)
+bool Update(const AatMechanicalTarget &target, uint32_t now)
 {
-    if (!ready || !config.GetAatServoEndpointsValid()
-        || now - lastUpdateMs < UPDATE_INTERVAL_MS)
-        return;
+    if (!IsReady())
+        return false;
+    if (now - lastUpdateMs < UPDATE_INTERVAL_MS)
+        return true;
     lastUpdateMs = now;
 
     const int32_t newPosition[] = { ServoTarget(target, IDX_AZIM), ServoTarget(target, IDX_ELEV) };
@@ -126,6 +129,7 @@ void Update(const AatMechanicalTarget &target, uint32_t now)
     elevationServo.writeMicroseconds(servoPosition[IDX_ELEV]);
 #endif
     UpdateEstimatedTarget();
+    return true;
 }
 
 void StopMotion()
@@ -134,7 +138,8 @@ void StopMotion()
 
 bool IsReady()
 {
-    return ready;
+    // Equal endpoints would divide by zero in the mapping
+    return ready && config.GetAatServoEndpointsValid();
 }
 
 bool SupportsMode(AatMechanicalMode mode)

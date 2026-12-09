@@ -42,7 +42,9 @@ FastAccelStepper *azimuthStepper;
 FastAccelStepper *elevationStepper;
 uint32_t initStartedMs;
 double panTargetDegrees;
-AatMechanicalTarget estimatedTarget;
+int32_t azimuthCommandSteps;
+int32_t elevationCommandSteps;
+bool commandsStale;
 bool ready;
 bool failed;
 
@@ -84,11 +86,11 @@ void FinishInit()
     }
 
     panTargetDegrees = AAT_STEPPER_AZIM_INITIAL_DEGREES;
-    azimuthStepper->setCurrentPosition(AatDegreesToSteps(panTargetDegrees, AZIM_STEPS_PER_DEGREE));
-    elevationStepper->setCurrentPosition(AatDegreesToSteps(
-        AAT_STEPPER_ELEV_INITIAL_DEGREES, ELEV_STEPS_PER_DEGREE));
-    estimatedTarget.azimuthDegrees = panTargetDegrees;
-    estimatedTarget.elevationDegrees = AAT_STEPPER_ELEV_INITIAL_DEGREES;
+    azimuthCommandSteps = AatDegreesToSteps(panTargetDegrees, AZIM_STEPS_PER_DEGREE);
+    elevationCommandSteps = AatDegreesToSteps(
+        AAT_STEPPER_ELEV_INITIAL_DEGREES, ELEV_STEPS_PER_DEGREE);
+    azimuthStepper->setCurrentPosition(azimuthCommandSteps);
+    elevationStepper->setCurrentPosition(elevationCommandSteps);
     SetEnabled(true);
     ready = true;
 }
@@ -111,21 +113,21 @@ void Tick(uint32_t now)
         FinishInit();
 }
 
-void Update(const AatMechanicalTarget &target, uint32_t now)
+bool Update(const AatMechanicalTarget &target, uint32_t now)
 {
     Tick(now);
     if (!ready || target.elevationDegrees < AAT_STEPPER_ELEV_MIN_DEGREES
         || target.elevationDegrees > AAT_STEPPER_ELEV_MAX_DEGREES)
     {
         StopMotion();
-        return;
+        return false;
     }
 
     const AatMechanicalMode mode = static_cast<AatMechanicalMode>(config.GetAatServoMode());
     if (!SupportsMode(mode))
     {
         StopMotion();
-        return;
+        return false;
     }
 
     if (mode == AatMechanicalMode::Continuous360)
@@ -133,9 +135,22 @@ void Update(const AatMechanicalTarget &target, uint32_t now)
             target.azimuthDegrees, AAT_STEPPER_ANTIPODE_HYSTERESIS_DEGREES);
     else
         panTargetDegrees = target.azimuthDegrees;
-    azimuthStepper->moveTo(AatDegreesToSteps(panTargetDegrees, AZIM_STEPS_PER_DEGREE));
-    elevationStepper->moveTo(AatDegreesToSteps(target.elevationDegrees, ELEV_STEPS_PER_DEGREE));
-    estimatedTarget = target;
+
+    const int32_t azimuthSteps = AatDegreesToSteps(panTargetDegrees, AZIM_STEPS_PER_DEGREE);
+    const int32_t elevationSteps = AatDegreesToSteps(
+        target.elevationDegrees, ELEV_STEPS_PER_DEGREE);
+    if (commandsStale || azimuthSteps != azimuthCommandSteps)
+    {
+        azimuthStepper->moveTo(azimuthSteps);
+        azimuthCommandSteps = azimuthSteps;
+    }
+    if (commandsStale || elevationSteps != elevationCommandSteps)
+    {
+        elevationStepper->moveTo(elevationSteps);
+        elevationCommandSteps = elevationSteps;
+    }
+    commandsStale = false;
+    return true;
 }
 
 void StopMotion()
@@ -144,6 +159,8 @@ void StopMotion()
         azimuthStepper->stopMove();
     if (elevationStepper != nullptr)
         elevationStepper->stopMove();
+    // A stopped move ends short of the cached command, so it must be sent again
+    commandsStale = true;
 }
 
 bool IsReady()
@@ -170,7 +187,17 @@ bool SupportsMode(AatMechanicalMode mode)
 
 void GetEstimatedTarget(AatMechanicalTarget &target)
 {
-    target = estimatedTarget;
+    if (!ready)
+    {
+        target.azimuthDegrees = AAT_STEPPER_AZIM_INITIAL_DEGREES;
+        target.elevationDegrees = AAT_STEPPER_ELEV_INITIAL_DEGREES;
+        return;
+    }
+
+    // Pan is unbounded internally; report it as a -180..180 bearing
+    const double azimuth = azimuthStepper->getCurrentPosition() / AZIM_STEPS_PER_DEGREE;
+    target.azimuthDegrees = azimuth - 360.0 * floor((azimuth + 180.0) / 360.0);
+    target.elevationDegrees = elevationStepper->getCurrentPosition() / ELEV_STEPS_PER_DEGREE;
 }
 
 const char *Type()
